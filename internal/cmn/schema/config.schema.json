@@ -1499,6 +1499,10 @@
         "require_tls": {
           "type": "boolean",
           "description": "Refuse calls over plaintext h2c, except health checks, on a coordinator that serves built-in TLS. It has no effect with peer.cert_file and peer.key_file, which serve TLS only. Default: false."
+        },
+        "worker_dispatch": {
+          "type": "boolean",
+          "description": "Let a worker certificate from an invite start runs (Dispatch), as a sub-DAG run on a worker does. false refuses that call, so only processes with the peer token, such as the server and the scheduler, start runs; a sub-DAG step of a run on a worker then fails. Default: true."
         }
       }
     },
