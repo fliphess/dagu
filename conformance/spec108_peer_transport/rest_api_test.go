@@ -257,6 +257,15 @@ func checkRemovals(t *testing.T, dagu *harness.Runner, peer peerFixture, service
 // heartbeats report.
 func (s startAll) holdRun(t *testing.T, dagu *harness.Runner, worker coordinatorv1.CoordinatorServiceClient, id string) *coordinatorv1.RunningTask {
 	t.Helper()
+	task := s.claimRun(t, dagu, worker, id)
+	return &coordinatorv1.RunningTask{DagName: "held_" + id, DagRunId: task.DagRunId, AttemptKey: task.AttemptKey}
+}
+
+// claimRun enqueues the run held-<id> of the DAG held_<id>, which only the
+// worker id takes, has the worker poll and accept it as worker, and returns
+// the task it accepted.
+func (s startAll) claimRun(t *testing.T, dagu *harness.Runner, worker coordinatorv1.CoordinatorServiceClient, id string) *coordinatorv1.Task {
+	t.Helper()
 	dag := "held_" + id + ".yaml"
 	dagu.WriteFile(dag, "worker_selector:\n  holder: "+id+"\nsteps:\n  - id: wait\n    run: sleep 60\n")
 	ctx := callContext(t)
@@ -277,5 +286,5 @@ func (s startAll) holdRun(t *testing.T, dagu *harness.Runner, worker coordinator
 	ack, err := worker.AckTaskClaim(ctx, &coordinatorv1.AckTaskClaimRequest{WorkerId: id, ClaimToken: task.ClaimToken, AttemptKey: task.AttemptKey})
 	require.NoError(t, err)
 	require.True(t, ack.Accepted, id)
-	return &coordinatorv1.RunningTask{DagName: "held_" + id, DagRunId: task.DagRunId, AttemptKey: task.AttemptKey}
+	return task
 }

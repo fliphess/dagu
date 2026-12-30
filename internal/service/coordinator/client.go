@@ -1950,12 +1950,12 @@ func (cli *clientImpl) getDAG(ctx context.Context, scope dispatch.NamespaceScope
 
 // RequestCancel requests cancellation of a DAG run through the coordinator
 func (cli *clientImpl) RequestCancel(ctx context.Context, dagName, dagRunID string, rootRef *ir.DAGRunRef) error {
-	return cli.requestCancel(ctx, dispatch.NamespaceScope{}, dagName, dagRunID, rootRef)
+	return cli.requestCancel(ctx, dispatch.NamespaceScope{}, nil, dagName, dagRunID, rootRef)
 }
 
 // requestCancel requests cancellation of a DAG run of the runs scope
-// addresses.
-func (cli *clientImpl) requestCancel(ctx context.Context, scope dispatch.NamespaceScope, dagName, dagRunID string, rootRef *ir.DAGRunRef) error {
+// addresses, for the attempt caller names.
+func (cli *clientImpl) requestCancel(ctx context.Context, scope dispatch.NamespaceScope, caller *coordinatorv1.CallerAttempt, dagName, dagRunID string, rootRef *ir.DAGRunRef) error {
 	members, err := cli.getCoordinatorMembers(ctx)
 	if err != nil {
 		return err
@@ -1968,6 +1968,7 @@ func (cli *clientImpl) requestCancel(ctx context.Context, scope dispatch.Namespa
 		DagName:   dagName,
 		DagRunId:  dagRunID,
 		Namespace: convert.NamespaceScopeToProto(scope),
+		Caller:    caller,
 	}
 
 	// Include root reference for sub-DAG cancellation

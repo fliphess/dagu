@@ -144,6 +144,29 @@ func TestDAGRunLeaseStore_PreservesCertificateID(t *testing.T) {
 	assert.Equal(t, initial.WorkerID, older.WorkerID)
 }
 
+// A lease keeps the starter it was created with, so a later write that names
+// none leaves who dispatched the run.
+func TestDAGRunLeaseStore_PreservesStarter(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	s := store.NewDAGRunLeaseStore(testutil.NewMemoryBackend().Collection("dag_run_leases"))
+	initial := dispatch.DAGRunLease{
+		AttemptKey: "attempt-key", WorkerID: "worker-1",
+		Starter: &dispatch.RunStarter{DispatchedBy: "cert-a"},
+	}
+	require.NoError(t, s.Upsert(ctx, initial))
+
+	refresh := initial
+	refresh.Starter = nil
+	refresh.LastHeartbeatAt = time.Now().UTC().UnixMilli()
+	require.NoError(t, s.Upsert(ctx, refresh))
+	lease, err := s.Get(ctx, initial.AttemptKey)
+	require.NoError(t, err)
+	require.NotNil(t, lease.Starter)
+	assert.Equal(t, "cert-a", lease.Starter.DispatchedBy)
+}
+
 // rewriteBeforeSwap writes the lease again without its certificate just
 // before the first compare-and-swap, as an older coordinator that refreshes
 // the lease does.

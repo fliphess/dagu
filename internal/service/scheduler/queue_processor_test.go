@@ -1805,6 +1805,10 @@ func (*mockDispatchTaskStore) NamespaceTask(context.Context, string) (*dispatch.
 	return nil, nil
 }
 
+func (*mockDispatchTaskStore) AttemptTask(context.Context, string) (*dispatch.DispatchTask, error) {
+	return nil, nil
+}
+
 func (*mockDispatchTaskStore) NotifyLeaseRelease() {}
 
 func (m *mockDispatchTaskStore) ListExpiredHeld(context.Context, time.Time) ([]*dispatch.DispatchTask, error) {

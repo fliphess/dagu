@@ -381,6 +381,10 @@ func (*claimReleaseStore) NamespaceTask(context.Context, string) (*dispatch.Disp
 	return nil, nil
 }
 
+func (*claimReleaseStore) AttemptTask(context.Context, string) (*dispatch.DispatchTask, error) {
+	return nil, nil
+}
+
 func (*claimReleaseStore) NotifyLeaseRelease() {}
 
 func (s *claimReleaseStore) ListExpiredHeld(context.Context, time.Time) ([]*dispatch.DispatchTask, error) {
@@ -450,6 +454,10 @@ func (s *pollingDispatchStore) HasOutstandingAttemptUncached(context.Context, st
 }
 
 func (*pollingDispatchStore) NamespaceTask(context.Context, string) (*dispatch.DispatchTask, error) {
+	return nil, nil
+}
+
+func (*pollingDispatchStore) AttemptTask(context.Context, string) (*dispatch.DispatchTask, error) {
 	return nil, nil
 }
 

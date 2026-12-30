@@ -1826,6 +1826,10 @@ func (*queueConditionDispatchTaskStore) NamespaceTask(context.Context, string) (
 	return nil, nil
 }
 
+func (*queueConditionDispatchTaskStore) AttemptTask(context.Context, string) (*dispatch.DispatchTask, error) {
+	return nil, nil
+}
+
 func (*queueConditionDispatchTaskStore) NotifyLeaseRelease() {}
 
 func (s *queueConditionDispatchTaskStore) ListExpiredHeld(context.Context, time.Time) ([]*dispatch.DispatchTask, error) {

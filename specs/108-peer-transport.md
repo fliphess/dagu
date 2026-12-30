@@ -255,6 +255,17 @@ run:
 DAG state, DAG definitions and the status of runs are protected in the same way in every namespace except the default
 one. In the default namespace, every worker can use them.
 
+**Cancelling a run.** A worker with a certificate cancels only:
+
+- a child run of a run that it runs, as a parent run cancels its sub-DAG run. The request names the attempt of the
+  parent run, which the worker must hold on a fresh lease in the namespace of the request.
+- a run that it dispatched, as an interrupted `dagu start` on the worker cancels the run it started, also while the
+  run waits for a worker and once another worker runs it. The starter of the run on its task and its lease names the
+  certificate that dispatched it.
+
+The coordinator refuses to cancel any other run, also the one that the worker runs: a worker ends its own runs
+itself, and `dagu stop` or `dagu dequeue` on a worker's host cannot end a run that the worker did not dispatch.
+
 In the list of workers, a worker sees only the workers that use the same certificate.
 
 **Workers on the peer token** share one secret, so the coordinator cannot tell them apart. Each of them can act for
@@ -951,6 +962,10 @@ Processes with and without built-in TLS work together. An upgrade needs no new s
 - **After a downgrade** to a coordinator without built-in TLS, workers that joined with an invite cannot connect. Set
   `peer.token` and `peer.insecure: true` on them, and remove `worker.invite`. Other processes go on working.
 - **A worker certificate without an expiry date**, from an early version, stays valid and is never renewed.
+- **A run that an older coordinator dispatched** records no certificate that dispatched it. Its dispatcher cannot
+  cancel it from a worker with a certificate; the server and the peer token still can.
+- **An older worker with a certificate** names no parent attempt when it cancels a child run, and the coordinator
+  refuses it. Upgrade the workers that run parent runs; workers on the peer token are not affected.
 
 ## Errors
 

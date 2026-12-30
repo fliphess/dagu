@@ -19,17 +19,31 @@ import (
 // through a client that cannot.
 var errClientWithoutNamespaces = errors.New("the coordinator client cannot address a namespace")
 
+// errClientWithoutCaller refuses a call that must name its caller through a
+// client that cannot.
+var errClientWithoutCaller = errors.New("the coordinator client cannot name the calling attempt")
+
 // namespaceCaller addresses a namespace in the calls of a Client whose arguments
 // name none.
 type namespaceCaller interface {
 	getDAGRunStatus(ctx context.Context, scope dispatch.NamespaceScope, caller *coordinatorv1.CallerAttempt, dagName, dagRunID string, rootRef *ir.DAGRunRef) (*dispatch.DAGRunStatusResult, error)
-	requestCancel(ctx context.Context, scope dispatch.NamespaceScope, dagName, dagRunID string, rootRef *ir.DAGRunRef) error
+	requestCancel(ctx context.Context, scope dispatch.NamespaceScope, caller *coordinatorv1.CallerAttempt, dagName, dagRunID string, rootRef *ir.DAGRunRef) error
 	getDAG(ctx context.Context, scope dispatch.NamespaceScope, caller *coordinatorv1.CallerAttempt, name string) (string, error)
+}
+
+// childCanceller cancels a child run for the attempt of its parent run.
+type childCanceller interface {
+	cancelChild(ctx context.Context, parent *coordinatorv1.CallerAttempt, dagName, dagRunID string, rootRef *ir.DAGRunRef) error
 }
 
 var (
 	_ namespaceCaller   = (*clientImpl)(nil)
 	_ RetryStatusClient = (*clientImpl)(nil)
+	_ childCanceller    = (*clientImpl)(nil)
+	_ childCanceller    = (*namespaceClient)(nil)
+	// The runner of child runs uploads their workspaces through its client.
+	_ workspacebundle.Client = (*namespaceClient)(nil)
+	_ workspacebundle.Client = (*parentClient)(nil)
 )
 
 // RetryStatusClient reads the status that a retry of a DAG-run starts from.
@@ -67,6 +81,35 @@ func InAttempt(c Client, run WorkerAttempt) Client {
 	}
 }
 
+// AsParent returns a client whose RequestCancel names parent, the attempt of
+// the run whose child runs it cancels. For a worker with a certificate, the
+// coordinator cancels a child run of another run only for a call that names
+// an attempt of that run which the worker holds (Spec 108).
+func AsParent(c Client, parent *coordinatorv1.CallerAttempt) Client {
+	if c == nil || parent == nil {
+		return c
+	}
+	return &parentClient{Client: c, parent: parent}
+}
+
+// parentClient is a Client whose cancels name the attempt of the parent run.
+type parentClient struct {
+	Client
+	parent *coordinatorv1.CallerAttempt
+}
+
+func (c *parentClient) RequestCancel(ctx context.Context, dagName, dagRunID string, rootRef *ir.DAGRunRef) error {
+	canceller, ok := c.Client.(childCanceller)
+	if !ok {
+		return errClientWithoutCaller
+	}
+	return canceller.cancelChild(ctx, c.parent, dagName, dagRunID, rootRef)
+}
+
+func (cli *clientImpl) cancelChild(ctx context.Context, parent *coordinatorv1.CallerAttempt, dagName, dagRunID string, rootRef *ir.DAGRunRef) error {
+	return cli.requestCancel(ctx, dispatch.NamespaceScope{}, parent, dagName, dagRunID, rootRef)
+}
+
 // namespaceClient is a Client that addresses one namespace's runs.
 type namespaceClient struct {
 	Client
@@ -98,7 +141,15 @@ func (c *namespaceClient) RequestCancel(ctx context.Context, dagName, dagRunID s
 	if !ok {
 		return errClientWithoutNamespaces
 	}
-	return caller.requestCancel(ctx, c.scope, dagName, dagRunID, rootRef)
+	return caller.requestCancel(ctx, c.scope, c.caller, dagName, dagRunID, rootRef)
+}
+
+func (c *namespaceClient) cancelChild(ctx context.Context, parent *coordinatorv1.CallerAttempt, dagName, dagRunID string, rootRef *ir.DAGRunRef) error {
+	caller, ok := c.Client.(namespaceCaller)
+	if !ok {
+		return errClientWithoutNamespaces
+	}
+	return caller.requestCancel(ctx, c.scope, parent, dagName, dagRunID, rootRef)
 }
 
 func (c *namespaceClient) GetDAG(ctx context.Context, name string) (string, error) {
@@ -152,19 +203,46 @@ func (c *namespaceClient) artifactStream(stream coordinatorv1.CoordinatorService
 // PutWorkspaceBundle and GetWorkspaceBundle reach the server-wide bundle
 // store, which every namespace shares.
 func (c *namespaceClient) PutWorkspaceBundle(ctx context.Context, desc workspacebundle.Descriptor, data []byte) error {
-	bundles, ok := c.Client.(workspacebundle.Client)
-	if !ok {
-		return errors.New("the coordinator client does not support workspace bundles")
+	bundles, err := workspaceBundles(c.Client)
+	if err != nil {
+		return err
 	}
 	return bundles.PutWorkspaceBundle(ctx, desc, data)
 }
 
 func (c *namespaceClient) GetWorkspaceBundle(ctx context.Context, digest string) ([]byte, error) {
-	bundles, ok := c.Client.(workspacebundle.Client)
+	bundles, err := workspaceBundles(c.Client)
+	if err != nil {
+		return nil, err
+	}
+	return bundles.GetWorkspaceBundle(ctx, digest)
+}
+
+// PutWorkspaceBundle and GetWorkspaceBundle are those of the wrapped client,
+// which the child runs' workspaces go to.
+func (c *parentClient) PutWorkspaceBundle(ctx context.Context, desc workspacebundle.Descriptor, data []byte) error {
+	bundles, err := workspaceBundles(c.Client)
+	if err != nil {
+		return err
+	}
+	return bundles.PutWorkspaceBundle(ctx, desc, data)
+}
+
+func (c *parentClient) GetWorkspaceBundle(ctx context.Context, digest string) ([]byte, error) {
+	bundles, err := workspaceBundles(c.Client)
+	if err != nil {
+		return nil, err
+	}
+	return bundles.GetWorkspaceBundle(ctx, digest)
+}
+
+// workspaceBundles returns c as a workspace bundle client.
+func workspaceBundles(c Client) (workspacebundle.Client, error) {
+	bundles, ok := c.(workspacebundle.Client)
 	if !ok {
 		return nil, errors.New("the coordinator client does not support workspace bundles")
 	}
-	return bundles.GetWorkspaceBundle(ctx, digest)
+	return bundles, nil
 }
 
 // namespaceLogStream sends log chunks that address one namespace.

@@ -136,6 +136,10 @@ type DispatchTaskStore interface {
 	// DAGs, including tasks other coordinators queued since the store last
 	// reconciled its cache. It returns nil when there is none.
 	NamespaceTask(ctx context.Context, namespaceID string) (*DispatchTask, error)
+	// AttemptTask returns the pending, held, or claimed task of the attempt
+	// attemptKey, including tasks other coordinators queued since the store
+	// last reconciled its cache. It returns nil when there is none.
+	AttemptTask(ctx context.Context, attemptKey string) (*DispatchTask, error)
 	// ListExpiredHeld returns the pending tasks whose HoldUntil has passed at
 	// now. They are no longer claimable; the coordinator fails their runs and
 	// removes them with DeletePending.
@@ -354,6 +358,10 @@ type RunStarter struct {
 	CertificateID string `json:"certificateId,omitempty"`
 	// CallPath is how the worker says that the run came about.
 	CallPath ir.CallPath `json:"callPath,omitzero"`
+	// DispatchedBy is the worker certificate that dispatched the run. Unlike
+	// CertificateID it is kept when the records show the call, so that worker
+	// may cancel the run (Spec 108).
+	DispatchedBy string `json:"dispatchedBy,omitempty"`
 }
 
 // DAGRunLease is the shared liveness record for an accepted worker claim.

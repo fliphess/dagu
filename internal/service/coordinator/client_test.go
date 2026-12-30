@@ -39,6 +39,7 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/stats"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func parseHostPort(addr string) (string, int) {
@@ -883,6 +884,47 @@ func TestClientInAttemptSendsCallerWithStatusRead(t *testing.T) {
 	assert.Equal(t, "worker-1", caller.GetWorkerId())
 	assert.Equal(t, "key-1", caller.GetAttemptKey())
 	assert.Equal(t, "attempt-1", caller.GetAttemptId())
+}
+
+// A client of AsParent names the parent's attempt when it cancels a run, in
+// the default namespace and in the namespace of InAttempt. Other clients name
+// none in the default namespace. It still uploads the workspaces of child
+// runs, which the runner of child runs finds by the client's type.
+func TestClientAsParentSendsCallerWithCancel(t *testing.T) {
+	t.Parallel()
+
+	requests := make(chan *coordinatorv1.RequestCancelRequest, 1)
+	service := &mockCoordinatorService{
+		requestCancelFunc: func(_ context.Context, req *coordinatorv1.RequestCancelRequest) (*coordinatorv1.RequestCancelResponse, error) {
+			requests <- req
+			return &coordinatorv1.RequestCancelResponse{Accepted: true}, nil
+		},
+	}
+	registry, err := coordinator.NewStaticRegistry(startMockServers(t, service))
+	require.NoError(t, err)
+	base := coordinator.New(registry, coordinator.DefaultConfig())
+	parent := &coordinatorv1.CallerAttempt{WorkerId: "worker-1", AttemptKey: "key-1", AttemptId: "attempt-1", ClaimToken: "claim-1"}
+	weather := coordinator.WorkerAttempt{
+		WorkerID: "worker-1", AttemptKey: "key-1", AttemptID: "attempt-1", Namespace: dispatch.NamespaceScope{ID: "weather"},
+	}
+	root := &ir.DAGRunRef{Name: "nightly", ID: "run-1"}
+
+	require.NoError(t, base.RequestCancel(guardedContext(t), "restore", "child-1", root))
+	assert.Nil(t, (<-requests).GetCaller(), "a client without a parent")
+
+	require.NoError(t, coordinator.AsParent(base, parent).RequestCancel(guardedContext(t), "restore", "child-1", root))
+	req := <-requests
+	assert.True(t, proto.Equal(parent, req.GetCaller()), "the default namespace")
+	assert.Equal(t, "nightly", req.GetRootDagRunName())
+
+	require.NoError(t, coordinator.AsParent(coordinator.InAttempt(base, weather), parent).RequestCancel(guardedContext(t), "restore", "child-1", root))
+	req = <-requests
+	assert.True(t, proto.Equal(parent, req.GetCaller()), "the namespace of the attempt")
+	assert.Equal(t, "weather", req.GetNamespace().GetNamespaceId())
+
+	var dispatcher dispatch.Dispatcher = coordinator.AsParent(base, parent)
+	_, uploads := dispatcher.(workspacebundle.Client)
+	assert.True(t, uploads)
 }
 
 // startMockServers serves each of services and returns their addresses.
@@ -2931,6 +2973,7 @@ type mockCoordinatorService struct {
 	heartbeatFunc          func(context.Context, *coordinatorv1.HeartbeatRequest) (*coordinatorv1.HeartbeatResponse, error)
 	reportStatusFunc       func(context.Context, *coordinatorv1.ReportStatusRequest) (*coordinatorv1.ReportStatusResponse, error)
 	getRunStatusFunc       func(context.Context, *coordinatorv1.GetDAGRunStatusRequest) (*coordinatorv1.GetDAGRunStatusResponse, error)
+	requestCancelFunc      func(context.Context, *coordinatorv1.RequestCancelRequest) (*coordinatorv1.RequestCancelResponse, error)
 	streamLogsFunc         func(coordinatorv1.CoordinatorService_StreamLogsServer) error
 	getStateFunc           func(context.Context, *coordinatorv1.GetStateRequest) (*coordinatorv1.GetStateResponse, error)
 	putStateFunc           func(context.Context, *coordinatorv1.PutStateRequest) (*coordinatorv1.PutStateResponse, error)
@@ -3026,6 +3069,13 @@ func (m *mockCoordinatorService) ReportStatus(ctx context.Context, req *coordina
 func (m *mockCoordinatorService) GetDAGRunStatus(ctx context.Context, req *coordinatorv1.GetDAGRunStatusRequest) (*coordinatorv1.GetDAGRunStatusResponse, error) {
 	if m.getRunStatusFunc != nil {
 		return m.getRunStatusFunc(ctx, req)
+	}
+	return nil, status.Error(codes.Unimplemented, "not implemented")
+}
+
+func (m *mockCoordinatorService) RequestCancel(ctx context.Context, req *coordinatorv1.RequestCancelRequest) (*coordinatorv1.RequestCancelResponse, error) {
+	if m.requestCancelFunc != nil {
+		return m.requestCancelFunc(ctx, req)
 	}
 	return nil, status.Error(codes.Unimplemented, "not implemented")
 }

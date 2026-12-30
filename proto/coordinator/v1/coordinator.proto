@@ -394,8 +394,8 @@ message CallerAttempt {
   string worker_id = 1;
   string attempt_key = 2;
   string attempt_id = 3;
-  // Sent only to read chat messages and to change a child run, as in
-  // ConversationCaller.
+  // Sent only to read chat messages and to change or cancel a child run, as
+  // in ConversationCaller.
   string claim_token = 4;
 }
 
@@ -1208,6 +1208,10 @@ message RequestCancelRequest {
   string root_dag_run_name = 3;
   string root_dag_run_id = 4;
   NamespaceScope namespace = 5;
+  // The attempt whose child run a parent run on a worker cancels. With a
+  // worker certificate, a call without it cancels only a run that certificate
+  // dispatched.
+  CallerAttempt caller = 6;
 }
 
 // Response message for cancelling a DAG run.

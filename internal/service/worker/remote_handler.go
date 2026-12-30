@@ -921,11 +921,12 @@ func (h *remoteTaskHandler) executeDAGRun(
 		return child, nil
 	})
 
-	commands := remoteCommands{client: h.coordinatorClient, owner: run.owner, caller: &coordinatorv1.CallerAttempt{
+	caller := &coordinatorv1.CallerAttempt{
 		WorkerId: h.workerID, AttemptKey: task.AttemptKey, AttemptId: attemptID, ClaimToken: task.ClaimToken,
-	}}
+	}
+	commands := remoteCommands{client: h.coordinatorClient, owner: run.owner, caller: caller}
 	subWorkflowRunnerFactory := coordinator.NewSubWorkflowRunnerFactory(coordinator.SubWorkflowRunnerConfig{
-		Dispatcher:         h.runClient(),
+		Dispatcher:         coordinator.AsParent(h.runClient(), caller),
 		DAGRunMgr:          h.dagRunMgr,
 		DAGRepository:      h.dagRepository,
 		StateStore:         h.stateStore,

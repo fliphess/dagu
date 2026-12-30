@@ -229,12 +229,14 @@ func taskCallPath(task *coordinatorv1.Task) ir.CallPath {
 // attempt is prepared. It refuses a run of a DAG that uses an identity when
 // the caller has a worker certificate and the records do not show that a run of
 // that worker calls the DAG. For any other DAG it only notes the caller, which
-// reads nothing. Whoever holds the peer token acts as the server.
+// reads nothing. Whoever holds the peer token acts as the server. The starter
+// of a run that a worker certificate dispatched names it in DispatchedBy.
 func (h *Handler) startDispatch(ctx context.Context, task *coordinatorv1.Task, prepared *preparedDispatchAttempt) (*dispatch.RunStarter, error) {
 	if h.callerCertificate(ctx) == nil {
 		return &dispatch.RunStarter{}, nil
 	}
-	starter := &dispatch.RunStarter{CertificateID: h.callerCertificateID(ctx), CallPath: taskCallPath(task)}
+	id := h.callerCertificateID(ctx)
+	starter := &dispatch.RunStarter{CertificateID: id, CallPath: taskCallPath(task), DispatchedBy: id}
 	if prepared == nil || !prepared.holdsIdentity {
 		return starter, nil
 	}
@@ -245,7 +247,7 @@ func (h *Handler) startDispatch(ctx context.Context, task *coordinatorv1.Task, p
 	if err := h.checkStarter(ctx, starter, taskRoot(task), dag); err != nil {
 		return nil, untraced(err)
 	}
-	return &dispatch.RunStarter{}, nil
+	return &dispatch.RunStarter{DispatchedBy: id}, nil
 }
 
 // checkStarter reports why the records do not show that a run which the worker

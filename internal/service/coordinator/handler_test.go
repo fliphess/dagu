@@ -2194,6 +2194,10 @@ func (*failingDispatchTaskStore) NamespaceTask(context.Context, string) (*dispat
 	return nil, nil
 }
 
+func (*failingDispatchTaskStore) AttemptTask(context.Context, string) (*dispatch.DispatchTask, error) {
+	return nil, nil
+}
+
 func (*failingDispatchTaskStore) NotifyLeaseRelease() {}
 
 func (s *failingDispatchTaskStore) ListExpiredHeld(context.Context, time.Time) ([]*dispatch.DispatchTask, error) {

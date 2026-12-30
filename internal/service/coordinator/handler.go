@@ -5625,6 +5625,7 @@ func (h *Handler) markWorkerTasksFailed(ctx context.Context, info *heartbeatInfo
 
 // RequestCancel handles requests to cancel a DAG run.
 // Parent workers use this for sub-DAG cancellation through the coordinator.
+// A worker with a certificate cancels only the runs authorizeCancel allows.
 func (h *Handler) RequestCancel(ctx context.Context, req *coordinatorv1.RequestCancelRequest) (*coordinatorv1.RequestCancelResponse, error) {
 	ctx, err := h.inNamespaceOf(ctx, req.GetNamespace())
 	if err != nil {
@@ -5645,12 +5646,22 @@ func (h *Handler) RequestCancel(ctx context.Context, req *coordinatorv1.RequestC
 		tag.RunID(req.DagRunId),
 	)
 	attempt, err := h.findCancelAttempt(ctx, req)
+	if err != nil && h.callerCertificate(ctx) != nil {
+		// A worker with a certificate learns nothing of a run it may not
+		// cancel, also not whether the run exists.
+		logger.Warn(ctx, "Failed to find DAG run for cancellation", tag.Error(err))
+		return nil, status.Error(codes.PermissionDenied, cancelDenied)
+	}
 	if err != nil {
 		logger.Warn(ctx, "Failed to find DAG run for cancellation", tag.Error(err))
 		return &coordinatorv1.RequestCancelResponse{
 			Accepted: false,
 			Error:    fmt.Sprintf("failed to find DAG run: %v", err),
 		}, nil
+	}
+	if err := h.authorizeCancel(ctx, req, attempt); err != nil {
+		logger.Warn(ctx, "Refused to cancel a DAG run for a worker", tag.Error(err))
+		return nil, err
 	}
 	return h.cancelAttempt(ctx, attempt), nil
 }

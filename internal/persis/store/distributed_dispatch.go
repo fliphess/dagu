@@ -1043,6 +1043,22 @@ func (s *DispatchTaskStore) NamespaceTask(ctx context.Context, namespaceID strin
 	if namespaceID == "" {
 		return nil, nil
 	}
+	return s.outstandingTask(ctx, func(entry dispatchTaskIndexEntry) bool { return entry.namespace.ID == namespaceID })
+}
+
+// AttemptTask returns the pending, held, or claimed task of the attempt
+// attemptKey, or nil when there is none.
+func (s *DispatchTaskStore) AttemptTask(ctx context.Context, attemptKey string) (*dispatch.DispatchTask, error) {
+	if attemptKey == "" {
+		return nil, nil
+	}
+	return s.outstandingTask(ctx, func(entry dispatchTaskIndexEntry) bool { return entry.attemptKey == attemptKey })
+}
+
+// outstandingTask returns the first pending, held, or claimed task whose index
+// entry matches, reading the shared records as HasOutstandingAttemptUncached
+// does, or nil when there is none.
+func (s *DispatchTaskStore) outstandingTask(ctx context.Context, matches func(dispatchTaskIndexEntry) bool) (*dispatch.DispatchTask, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -1057,7 +1073,7 @@ func (s *DispatchTaskStore) NamespaceTask(ctx context.Context, namespaceID strin
 		}
 		for _, entries := range []map[string]dispatchTaskIndexEntry{s.index.pending, s.index.claims} {
 			for _, entry := range entries {
-				if entry.namespace.ID != namespaceID {
+				if !matches(entry) {
 					continue
 				}
 				rec, err := s.col.Get(ctx, entry.id)

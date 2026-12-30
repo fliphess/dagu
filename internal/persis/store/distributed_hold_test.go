@@ -345,3 +345,41 @@ func TestDispatchTaskStore_NamespaceTask(t *testing.T) {
 	require.NoError(t, s.DeleteClaim(ctx, claimed.ClaimToken))
 	assert.False(t, has("ops"))
 }
+
+// AttemptTask finds the pending, held, and claimed task of an attempt,
+// also one another coordinator queued, with what the coordinator recorded on
+// it, and none once the task is gone.
+func TestDispatchTaskStore_AttemptTask(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	col := testutil.NewMemoryBackend().Collection("dispatch_tasks")
+	s := store.NewDispatchTaskStore(col, store.WithDispatchReservationTTL(time.Hour))
+	other := store.NewDispatchTaskStore(col, store.WithDispatchReservationTTL(time.Hour))
+	find := func(attemptKey string) *dispatch.DispatchTask {
+		t.Helper()
+		found, err := s.AttemptTask(ctx, attemptKey)
+		require.NoError(t, err)
+		return found
+	}
+	assert.Nil(t, find(""))
+	assert.Nil(t, find("key-held"))
+
+	held := heldTask("held", time.Now().Add(time.Hour))
+	held.Starter = &dispatch.RunStarter{DispatchedBy: "cert-1"}
+	require.NoError(t, other.Enqueue(ctx, held))
+	found := find("key-held")
+	require.NotNil(t, found, "a held task another coordinator queued")
+	assert.Equal(t, held.DAGRunID, found.DAGRunID)
+	assert.Equal(t, "cert-1", found.Starter.DispatchedBy)
+	assert.Nil(t, find("key-other"))
+
+	claimed, err := s.ClaimNext(ctx, dispatch.DispatchTaskClaim{WorkerID: "w", PollerID: "p", Labels: map[string]string{"type": "cpu"}})
+	require.NoError(t, err)
+	require.NotNil(t, claimed)
+	found = find("key-held")
+	require.NotNil(t, found, "a claimed task")
+	assert.Equal(t, "cert-1", found.Starter.DispatchedBy)
+
+	require.NoError(t, s.DeleteClaim(ctx, claimed.ClaimToken))
+	assert.Nil(t, find("key-held"))
+}
