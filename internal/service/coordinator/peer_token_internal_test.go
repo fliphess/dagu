@@ -232,6 +232,35 @@ func TestPeerTokenAuthExpiredWorkerCertificate(t *testing.T) {
 	assert.NoError(t, auth.authorize(legacy, poll))
 }
 
+// coordinator.worker_dispatch: false refuses Dispatch to a worker certificate
+// from an invite, and only that call: its other calls, and Dispatch with the
+// peer token, still pass.
+func TestPeerTokenAuthWorkerDispatch(t *testing.T) {
+	t.Parallel()
+
+	const dispatch = coordinatorv1.CoordinatorService_Dispatch_FullMethodName
+	peerCA, err := LoadOrCreatePeerCA(filepath.Join(t.TempDir(), "peer", "ca.pem"))
+	require.NoError(t, err)
+	h := NewHandler(HandlerConfig{PeerCA: peerCA})
+	h.removals.load(nil)
+	worker := workerCertificateContext(&x509.Certificate{Subject: pkix.Name{CommonName: "worker"}, NotAfter: time.Now().Add(time.Hour)}, peerCA)
+	token := callContext(t, newPeerTokenCredentials("token", ""))
+
+	allowed := NewPeerTokenAuth("token", true, true)
+	allowed.AcceptWorkerCertificates(h)
+	assert.NoError(t, allowed.authorize(worker, dispatch))
+
+	refused := NewPeerTokenAuth("token", true, true)
+	refused.AcceptWorkerCertificates(h)
+	refused.RefuseWorkerDispatch()
+	err = refused.authorize(worker, dispatch)
+	assert.Equal(t, codes.PermissionDenied, status.Code(err))
+	assert.Contains(t, status.Convert(err).Message(), "coordinator.worker_dispatch: false")
+	assert.NoError(t, refused.authorize(worker, coordinatorv1.CoordinatorService_Poll_FullMethodName))
+	assert.NoError(t, refused.authorize(worker, coordinatorv1.CoordinatorService_ReportStatus_FullMethodName))
+	assert.NoError(t, refused.authorize(token, dispatch))
+}
+
 // workerCertificateContext is the context of a call over TLS whose client
 // certificate leaf chains to ca.
 func workerCertificateContext(leaf *x509.Certificate, ca *PeerCA) context.Context {

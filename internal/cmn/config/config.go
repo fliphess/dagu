@@ -1001,6 +1001,11 @@ type Coordinator struct {
 	RequireToken bool
 	// RequireTLS refuses calls over h2c on a coordinator with a peer CA.
 	RequireTLS bool
+	// WorkerDispatch lets a caller with a worker certificate from an invite
+	// start runs: Dispatch, which sub-DAG runs on a worker use. Default: true.
+	// False refuses that call, so only the server, the scheduler and other
+	// processes with the peer token start runs.
+	WorkerDispatch bool
 }
 
 // Worker represents the worker configuration.

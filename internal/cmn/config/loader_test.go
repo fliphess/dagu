@@ -440,6 +440,7 @@ func TestLoad_Env(t *testing.T) {
 			Port:              50099,
 			HealthPort:        50101,
 			WorkerWaitTimeout: 90 * time.Second,
+			WorkerDispatch:    true,
 		},
 		Worker: Worker{
 			ID:              "test-worker-123",
@@ -552,6 +553,32 @@ func TestLoad_WorkerWaitTimeout(t *testing.T) {
 			cfg := testLoad(t, WithConfigFile(configFile))
 
 			assert.Equal(t, tc.want, cfg.Coordinator.WorkerWaitTimeout)
+		})
+	}
+}
+
+// Workers may start runs by default; coordinator.worker_dispatch: false, in the
+// file or the environment, refuses it.
+func TestLoad_WorkerDispatch(t *testing.T) {
+	for name, tc := range map[string]struct {
+		yaml string
+		env  string
+		want bool
+	}{
+		"default":  {yaml: "# minimal config", want: true},
+		"refused":  {yaml: "coordinator:\n  worker_dispatch: false\n", want: false},
+		"from env": {yaml: "# minimal config", env: "false", want: false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("DAGU_COORDINATOR_WORKER_DISPATCH", tc.env)
+			}
+			configFile := filepath.Join(t.TempDir(), "config.yaml")
+			require.NoError(t, os.WriteFile(configFile, []byte(tc.yaml), 0600))
+
+			cfg := testLoad(t, WithConfigFile(configFile))
+
+			assert.Equal(t, tc.want, cfg.Coordinator.WorkerDispatch)
 		})
 	}
 }
@@ -1460,6 +1487,7 @@ scheduler:
 			Port:              8081,
 			HealthPort:        8091,
 			WorkerWaitTimeout: 2 * time.Minute,
+			WorkerDispatch:    true,
 		},
 		Worker: Worker{
 			ID:              "worker-1",

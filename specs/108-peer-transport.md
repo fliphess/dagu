@@ -10,8 +10,8 @@ This spec defines:
 - how a worker on another host joins with an invite, and how it gets and renews its certificate
 - how an operator removes a worker, and what happens to its runs
 - when Dagu processes use TLS between them, and when they use plaintext
-- the settings under `peer`, the key `worker.invite`, and the keys `coordinator.require_tls` and
-  `coordinator.require_token`
+- the settings under `peer`, the key `worker.invite`, and the keys `coordinator.require_tls`,
+  `coordinator.require_token` and `coordinator.worker_dispatch`
 - the commands `dagu worker invite`, `dagu worker --check` and `dagu peer init`
 - the API endpoints, the pages of the web UI and the MCP action for invites and removals
 
@@ -118,6 +118,7 @@ A coordinator needs only `coordinator.host` for workers on other hosts. The othe
 | `coordinator.advertise` | The host name | The address that the coordinator gives to processes that share its data directory. |
 | `coordinator.require_tls` | `false` | Refuses plaintext. See [Require TLS](#require-tls). |
 | `coordinator.require_token` | `false` | Refuses calls that have no credential. See [Peer token](#peer-token). |
+| `coordinator.worker_dispatch` | `true` | `false` lets no worker certificate start runs. See [Workers that start runs](#workers-that-start-runs). |
 | `peer.token` | Generated | The peer token. See [Peer token](#peer-token). |
 | `peer.ca_cert_file`, `peer.ca_key_file` | Generated | The certificate and the private key of a peer CA that the operator supplies. See [Peer CA](#peer-ca). |
 | `peer.cert_file`, `peer.key_file`, `peer.client_ca_file` | Unset | Own certificates. See [Bring your own certificates](#bring-your-own-certificates). |
@@ -161,6 +162,7 @@ address that the coordinator gives to others.
 | `coordinator.advertise` | `--coordinator.advertise` | `DAGU_COORDINATOR_ADVERTISE` |
 | `coordinator.require_tls` | None | `DAGU_COORDINATOR_REQUIRE_TLS` |
 | `coordinator.require_token` | None | `DAGU_COORDINATOR_REQUIRE_TOKEN` |
+| `coordinator.worker_dispatch` | None | `DAGU_COORDINATOR_WORKER_DISPATCH` |
 | `worker.coordinators` | `--worker.coordinators` | `DAGU_WORKER_COORDINATORS` |
 | `worker.invite` | `--worker.invite` | `DAGU_WORKER_INVITE` |
 | `peer.token` | None | `DAGU_PEER_TOKEN` |
@@ -544,6 +546,34 @@ The refusal of a worker names the command that creates an invite:
 ```text
 the coordinator requires a peer token: set peer.token. A worker can join with an invite instead: run 'dagu worker invite --address 192.168.1.20:50055' on the coordinator's host
 ```
+
+### Workers that start runs
+
+A run on a worker starts a sub-DAG run, and a step with `nodes:` its child runs, through the coordinator's `Dispatch`
+call. The call carries the DAG definition and the worker selector of the run it starts, so a worker certificate that
+may make it lets any worker that joined send any steps to any other worker.
+
+`coordinator.worker_dispatch: false` refuses that call to a worker certificate:
+
+| Call to `Dispatch` | `true`, the default | `false` |
+| --- | --- | --- |
+| With the peer token: the server, the scheduler, a run on the server | Accepted | Accepted |
+| With a client certificate that `peer.client_ca_file` verifies | Accepted | Accepted |
+| With a worker certificate | Accepted | Refused |
+
+- **Only `Dispatch` changes.** A worker still polls, reports, streams logs and does every other call for the runs
+  it holds.
+- **A refused call** fails with `PermissionDenied`, and the step that started it fails with the message:
+
+  ```text
+  this coordinator lets no worker start runs (coordinator.worker_dispatch: false): run the step that starts this run on the server, or set coordinator.worker_dispatch: true
+  ```
+
+- **What breaks:** a sub-DAG step and a step with `nodes:` in a run on a worker. Run the parent on the server
+  (`worker_selector: local`), which starts its children with the peer token.
+- **Own certificates** are not worker certificates: a coordinator cannot tell which process holds one, so the key
+  does not apply to them.
+- The coordinator logs `Workers cannot start runs (coordinator.worker_dispatch: false)` at its start.
 
 ## Peer CA
 

@@ -511,6 +511,8 @@ type CoordinatorDef struct {
 	RequireToken bool `mapstructure:"require_token"`
 	// RequireTLS refuses calls over h2c on a coordinator with a peer CA.
 	RequireTLS bool `mapstructure:"require_tls"`
+	// WorkerDispatch lets a worker certificate start runs. Default: true.
+	WorkerDispatch *bool `mapstructure:"worker_dispatch"`
 }
 
 // WorkerDef configures the worker.

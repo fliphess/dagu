@@ -334,6 +334,10 @@ func newCoordinator(
 		EventSourceInstance:       ctx.EventSourceInstance,
 	})
 	peerAuth.AcceptWorkerCertificates(handler)
+	if !cfg.Coordinator.WorkerDispatch {
+		peerAuth.RefuseWorkerDispatch()
+		logger.Info(ctx, "Workers cannot start runs (coordinator.worker_dispatch: false)")
+	}
 
 	// Create and return service with advertise address for service registry
 	svc := coordinator.NewService(grpcServer, handler, listener, healthServer, httpHealthServer, persistence.ServiceRegistry, cfg, instanceID, advertiseAddr)

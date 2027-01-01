@@ -1944,6 +1944,8 @@ func (l *ConfigLoader) loadCoordinatorConfig(cfg *Config, def Definition) {
 		}
 	}
 
+	cfg.Coordinator.WorkerDispatch = l.v.GetBool("coordinator.worker_dispatch")
+
 	l.setCoordinatorDefaults(cfg)
 }
 
@@ -2840,6 +2842,7 @@ func (l *ConfigLoader) setViperDefaultValues(paths Paths) {
 	l.v.SetDefault("coordinator.host", "127.0.0.1")
 	l.v.SetDefault("coordinator.advertise", "")
 	l.v.SetDefault("coordinator.port", 50055)
+	l.v.SetDefault("coordinator.worker_dispatch", true)
 
 	// Worker
 	l.v.SetDefault("worker.max_active_runs", 100)
@@ -3127,6 +3130,7 @@ var envBindings = []envBinding{
 	{key: "coordinator.worker_wait_timeout", env: "COORDINATOR_WORKER_WAIT_TIMEOUT"},
 	{key: "coordinator.require_token", env: "COORDINATOR_REQUIRE_TOKEN"},
 	{key: "coordinator.require_tls", env: "COORDINATOR_REQUIRE_TLS"},
+	{key: "coordinator.worker_dispatch", env: "COORDINATOR_WORKER_DISPATCH"},
 
 	// Worker
 	{key: "worker.id", env: "WORKER_ID"},

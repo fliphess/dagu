@@ -55,6 +55,9 @@ const (
 	// inviteHintFormat follows either message on a coordinator that takes
 	// invites, for the calls that a worker certificate can make.
 	inviteHintFormat = ". A worker can join with an invite instead: run 'dagu worker invite --address %s' on the coordinator's host"
+	// workerDispatchRefusedMessage refuses Dispatch with a worker
+	// certificate under coordinator.worker_dispatch: false.
+	workerDispatchRefusedMessage = "this coordinator lets no worker start runs (coordinator.worker_dispatch: false): run the step that starts this run on the server, or set coordinator.worker_dispatch: true"
 	// expiredWorkerCertificateMessage refuses a call with a worker
 	// certificate past its expiry, also on a connection opened before it.
 	expiredWorkerCertificateMessage = "the worker certificate expired: enroll the worker again"
@@ -198,6 +201,9 @@ type PeerTokenAuth struct {
 	removals *workerRemovals
 	// now reads the time that certificate expiries are checked at.
 	now func() time.Time
+	// refuseWorkerDispatch refuses Dispatch to a worker certificate
+	// (coordinator.worker_dispatch: false).
+	refuseWorkerDispatch bool
 
 	warnMu   sync.Mutex
 	lastWarn time.Time
@@ -222,6 +228,15 @@ func (a *PeerTokenAuth) AcceptWorkerCertificates(h *Handler) {
 	a.workerCA = h.peerCA.cert
 	a.removals = &h.removals
 	a.now = func() time.Time { return h.clock() }
+}
+
+// RefuseWorkerDispatch makes a call to Dispatch with a worker certificate
+// fail with PermissionDenied, for coordinator.worker_dispatch: false. Such a
+// call starts a run that names its own DAG definition and worker selector, so
+// with it any enrolled worker could send any steps to any other worker. It
+// must be called before the server serves.
+func (a *PeerTokenAuth) RefuseWorkerDispatch() {
+	a.refuseWorkerDispatch = true
 }
 
 // UnaryInterceptor checks the peer token on unary calls.
@@ -268,6 +283,9 @@ func (a *PeerTokenAuth) authorize(ctx context.Context, method string) error {
 		}
 		if administration {
 			return status.Error(codes.PermissionDenied, "this call needs the peer token; a worker certificate cannot make it")
+		}
+		if a.refuseWorkerDispatch && method == coordinatorv1.CoordinatorService_Dispatch_FullMethodName {
+			return status.Error(codes.PermissionDenied, workerDispatchRefusedMessage)
 		}
 		return nil
 	}
